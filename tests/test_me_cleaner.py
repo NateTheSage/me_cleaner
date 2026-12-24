@@ -17,7 +17,7 @@ def clean(tmp_path, image, *args):
     (tmp_path / "in").write_bytes(image)
     result = run(tmp_path, *(args + ("-O", "out", "in")))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / "in").read_bytes() == image
+    assert_same((tmp_path / "in").read_bytes(), image)
     return (tmp_path / "out").read_bytes()
 
 
@@ -27,7 +27,15 @@ def erased(data):
 
 def changed(before, after):
     assert len(before) == len(after)
-    return [i for i in range(len(before)) if before[i] != after[i]]
+    # Capped to keep the failure messages short
+    return [i for i in range(len(before)) if before[i] != after[i]][:8]
+
+
+def assert_same(actual, expected):
+    """Compare images without pytest's diff, which takes minutes on them."""
+    if actual != expected:
+        where = [hex(i) for i in changed(expected, actual)]
+        pytest.fail("images differ, first at " + ", ".join(where))
 
 
 @pytest.mark.parametrize("case", CASES, ids=case_id)
@@ -45,14 +53,14 @@ def test_check_does_not_modify(tmp_path, name):
     (tmp_path / "in").write_bytes(image)
     result = run(tmp_path, "-c", "in")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / "in").read_bytes() == image
+    assert_same((tmp_path / "in").read_bytes(), image)
 
 
 def test_gen1_is_wiped_and_disabled(tmp_path):
     image = IMAGES["me5_full"]()
     out = clean(tmp_path, image)
     assert erased(out[ME_START:ME_END])
-    assert out[ME_END:] == image[ME_END:]
+    assert_same(out[ME_END:], image[ME_END:])
     assert unpack_from("<I", out, FRBA + 8)[0] == 0x1fff
     assert out[FPSBA] & 1 and out[FMSBA] & 1
 
@@ -75,7 +83,7 @@ def test_gen2_keeps_only_essential_modules(tmp_path):
         return slice(FTPR + offset, FTPR + offset + size)
 
     for kept in (span(*images.GEN2_LZMA["ROMP"]), span(0x3000, 0x800)):
-        assert out[kept] == image[kept]
+        assert_same(out[kept], image[kept])
     for gone in (span(*images.GEN2_LZMA["POLICY"]), span(0x3800, 0x800),
                  slice(NFTP, NFTP + NFTP_SIZE)):
         assert erased(out[gone])
@@ -90,7 +98,7 @@ def test_gen3_keeps_only_essential_modules(tmp_path):
         if name in ("policy", "evtdisp"):
             assert erased(out[part]), name
         else:
-            assert out[part] == image[part], name
+            assert_same(out[part], image[part])
 
 
 @pytest.mark.parametrize("name, byte, bit", [
@@ -119,7 +127,7 @@ def test_invalid_options_change_nothing(tmp_path, args):
     image = IMAGES["me8"]()
     (tmp_path / "in").write_bytes(image)
     assert run(tmp_path, *(args + ["in"])).returncode != 0
-    assert (tmp_path / "in").read_bytes() == image
+    assert_same((tmp_path / "in").read_bytes(), image)
 
 
 def test_unknown_image_is_refused(tmp_path):
@@ -143,7 +151,7 @@ def test_invalid_signature_leaves_input_untouched(tmp_path):
     image = corrupted()
     (tmp_path / "in").write_bytes(image)
     assert run(tmp_path, "in").returncode != 0
-    assert (tmp_path / "in").read_bytes() == image
+    assert_same((tmp_path / "in").read_bytes(), image)
 
 
 @pytest.mark.xfail(strict=True, reason="signature is checked after writing")
