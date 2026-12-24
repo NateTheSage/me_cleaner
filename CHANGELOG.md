@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3b1 (2026-12-24)
+## 1.3b1 - 2026-12-24
 
 **This is a beta. On ME 12 and later nobody has tested this version on real
 hardware yet: a wrong flash can leave the computer unable to boot.** Use it only

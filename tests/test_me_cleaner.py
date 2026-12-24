@@ -365,11 +365,12 @@ def test_single_file(tmp_path):
 
 
 def test_release_notes():
-    log = "# C\n\n## 1.4 (unreleased)\n\nx\n\n## 1.3 (2027-01-02)\n\ny\n" \
+    log = "# C\n\n## 1.4\n\nx\n\n## 1.3 - 2027-01-02\n\ny\n" \
         "\n## 1.2\n\nz\n"
     assert release_notes("v1.3", "1.3", log) == "y"
     for tag, version in (("v1.4", "1.4"), ("v1.3", "1.3.dev0"),
-                         ("v1.2", "1.2")):
+                         ("v1.2", "1.2"), ("v1.3.dev0", "1.3.dev0"),
+                         ("v", ""), ("1.3", "1.3")):
         with pytest.raises(ValueError):
             release_notes(tag, version, log)
 

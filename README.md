@@ -52,7 +52,11 @@ Intel ME firmware with the command:
 Python 3.10 or later is required, without any additional package. `me_cleaner.py`
 needs the `mecleaner` directory next to it, unless it has been installed with
 `pip install .`. `python3 tools/build_single.py` creates `me_cleaner.pyz`, a
-single file that works alone.
+single file that works alone; it's also in the [releases](
+https://github.com/NateTheSage/me_cleaner/releases). To check that a download was
+built by this repository's CI, with the GitHub CLI:
+
+      $ gh attestation verify me_cleaner.pyz --repo NateTheSage/me_cleaner
 
 However, obtaining the original firmware and flashing back the modified one is
 usually not trivial, as the Intel ME firmware region is often non-writable from

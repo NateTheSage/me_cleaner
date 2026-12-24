@@ -52,17 +52,14 @@ remove the entry and release, then investigate.
 
 ## Maintaining
 
- * **Releases**: set `__version__`, put the date in `CHANGELOG.md` instead of
-   *unreleased*, merge, then push the tag `v<version>`. GitHub Actions checks
-   it and prepares a draft: read it, compare `me_cleaner.pyz` with the one built
-   by `tools/build_single.py` on your computer, then publish. Set `__version__`
-   to the next `.dev0`.
+ * **Releases** are made with a button and approved before they are published:
+   see [docs/releasing.md](docs/releasing.md)
  * A release that adds platforms not tested on hardware says so at the top.
  * **More than one person** should be able to merge and release. Give access to
    who has a history of good public contributions, not to who insists for it.
    Changes to `platforms.py`, `strip.py`, the workflows and `tools` should be
    read by somebody other than their author.
  * **Once a year**: update the Python versions in the workflow, drop the ones no
-   longer supported, update the actions.
+   longer supported. Dependabot updates the actions.
  * The relation with the original project is in
    [docs/upstream.md](docs/upstream.md).
