@@ -47,7 +47,11 @@ it has been proven quite reliable on a great number of them.
 _me\_cleaner_ should handle all the steps necessary to the modification of an
 Intel ME firmware with the command:
 
-      $ python me_cleaner.py -S -O modified_image.bin original_dump.bin
+      $ python3 me_cleaner.py -S -O modified_image.bin original_dump.bin
+
+Python 3.10 or later is required, without any additional package. `me_cleaner.py`
+needs the `mecleaner` directory next to it, unless it has been installed with
+`pip install .`.
 
 However, obtaining the original firmware and flashing back the modified one is
 usually not trivial, as the Intel ME firmware region is often non-writable from
@@ -97,3 +101,16 @@ Various guides and tutorials are available on the Internet, however a good
 starting point is the ["How to apply me_cleaner" guide](
 https://github.com/corna/me_cleaner/wiki/How-to-apply-me_cleaner).
 
+## Development
+
+| Module         | Content                                                    |
+|----------------|------------------------------------------------------------|
+| `image.py`     | Flash image, regions and flash descriptor                  |
+| `firmware.py`  | Parsing, identification and signature of the firmware      |
+| `platforms.py` | Supported versions and position of the disable bits        |
+| `strip.py`     | Removal and relocation of the partitions and modules       |
+| `verify.py`    | Checks on the result, independent from the code above      |
+| `output.py`    | Writing of the files                                       |
+| `cli.py`       | Command line and sequence of the operations                |
+
+See [tests/README.md](tests/README.md) for the tests.

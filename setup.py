@@ -1,23 +1,29 @@
-#!/usr/bin/python
+#!/usr/bin/env python3
+
+import re
+from pathlib import Path
 
 from setuptools import setup
 
+version = re.search(r'__version__ = "(.*)"',
+                    Path(__file__).with_name("mecleaner")
+                    .joinpath("__init__.py").read_text()).group(1)
+
 setup(
     name="me_cleaner",
-    version="1.2",
+    version=version,
     description="Tool for partial deblobbing of Intel ME/TXE firmware images",
-    url="https://github.com/corna/me_cleaner",
+    url="https://github.com/NateTheSage/me_cleaner",
     author="Nicola Corna",
     author_email="nicola@corna.info",
     license="GPLv3+",
-    scripts=['me_cleaner.py'],
+    packages=["mecleaner"],
+    scripts=["me_cleaner.py"],
+    python_requires=">=3.10",
     classifiers=[
-        'Development Status :: 4 - Beta',
-        'Intended Audience :: Developers',
-        'License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)',
-        'Operating System :: OS Independent',
-        'Programming Language :: Python :: 2',
-        'Programming Language :: Python :: 3',
+        "Development Status :: 4 - Beta",
+        "Intended Audience :: Developers",
+        "Operating System :: OS Independent",
+        "Programming Language :: Python :: 3",
     ]
 )
-

@@ -1,5 +1,8 @@
 import json
 import pathlib
+import shutil
+import subprocess
+import sys
 from struct import unpack_from
 
 import pytest
@@ -10,6 +13,7 @@ from images import (FPSBA, FMSBA, FRBA, FTPR, FTPR_SIZE, IMAGES, ME_END,
                     ME_START, NFTP, NFTP_SIZE)
 from runner import CASES, case_id, digests, run
 
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOLDEN = json.loads(
     pathlib.Path(__file__).with_name("golden.json").read_text())
 
@@ -244,30 +248,59 @@ def test_in_place_through_a_symlink(tmp_path):
     assert (tmp_path / "in").read_bytes()[FPSBA + 2] & 1
 
 
-# Break the script on purpose: the final checks have to notice it
+def test_ignition_full_dump_can_be_extracted(tmp_path):
+    image = images.full(IMAGES["me6_ignition"]())
+    clean(tmp_path, image, "-S", "-t", "-D", "ifd", "-M", "me")
+    assert erased((tmp_path / "me").read_bytes())
+    # Nothing can be shrunk, so the regions stay as they are
+    assert_same((tmp_path / "ifd").read_bytes()[FRBA:FRBA + 12],
+                image[FRBA:FRBA + 12])
 
-@pytest.mark.parametrize("name, args, old, new", [
-    ("me11_full", ["-s"], "pchstrp0 |= (1 << 16)", "pchstrp0 |= (3 << 16)"),
-    ("me8_full", ["-s"], "fdf.write_to(fpsba + 0x28,",
-     "fdf.write_to(fpsba + 0x2c,"),
-    ("me11_full", ["-s"], 'print("Checking the changes...")',
-     "f.seek(me_end); f.write(b'!')"),
-    ("me11_full", ["-s"], 'print("Checking the changes...")',
-     "f.seek(me_end - 1); f.write(b'\\xff')"),
-    ("me8", [], "f.fill_range(offset, end, b\"\\xff\")",
-     "f.fill_range(offset, end, b\"\\x00\")"),
-    ("me8", [], "pack(\"B\", checksum)", "pack(\"B\", checksum ^ 1)"),
-    ("me8", ["-w", "MFS"], "if part_name in whitelist or",
-     "if part_name == 'MFS':\n"
-     "                        mef.fill_range(part_start, part_end, b'\\xff')\n"
-     "                    if part_name in whitelist or"),
+
+def test_unknown_modules_are_kept_and_not_truncated(tmp_path):
+    me = IMAGES["me8"]()
+    me[FTPR + 0x290:FTPR + 0x294] = b"$XXX"
+    images.sign(me, FTPR, 0x800)
+    out = clean(tmp_path, images.full(me), "-S", "-t", "-D", "ifd", "-M", "me")
+    assert_same(out[ME_START + FTPR:ME_START + FTPR + FTPR_SIZE],
+                me[FTPR:FTPR + FTPR_SIZE])
+    assert_same((tmp_path / "me").read_bytes(), out[ME_START:ME_END])
+
+
+def test_import_has_no_side_effects(tmp_path):
+    code = "import mecleaner.cli, mecleaner; print(mecleaner.__version__)"
+    result = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT),
+                            capture_output=True, text=True)
+    assert run(tmp_path, "-v").stdout.split() == ["me_cleaner.py",
+                                                  result.stdout.strip()]
+
+
+# Break the code on purpose: the final checks have to notice it
+
+CHECKING = 'print("Checking the changes...")'
+
+
+@pytest.mark.parametrize("name, args, module, old, new", [
+    ("me11_full", ["-s"], "cli", ") | bit.mask)", ") | bit.mask * 3)"),
+    ("me8_full", ["-s"], "cli", "region.write_u32(offset, region.read_u32(",
+     "region.write_u32(offset + 4, region.read_u32("),
+    ("me11_full", ["-s"], "cli", CHECKING, "image[me.end] ^= 1"),
+    ("me11_full", ["-s"], "cli", CHECKING, "image[me.end - 1] = 0xff"),
+    ("me8", [], "image", 'b"\\xff" * (end - start)',
+     'b"\\x00" * (end - start)'),
+    ("me8", [], "strip", "bytes((checksum,))", "bytes((checksum ^ 1,))"),
+    ("me8", ["-w", "MFS"], "strip", 'print("NOT removed")',
+     "me.erase(start, end if name == 'MFS' else start)"),
 ])
 def test_final_checks_catch_wrong_changes(tmp_path, monkeypatch, name, args,
-                                          old, new):
-    source = pathlib.Path(runner.SCRIPT).read_text()
+                                          module, old, new):
+    broken = tmp_path.parent / (tmp_path.name + "-broken")
+    shutil.copytree(ROOT / "mecleaner", broken / "mecleaner")
+    shutil.copy(ROOT / "me_cleaner.py", broken)
+    path = broken / "mecleaner" / (module + ".py")
+    source = path.read_text()
     assert source.count(old) == 1
-    script = tmp_path.parent / (tmp_path.name + "-broken.py")
-    script.write_text(source.replace(old, new))
-    monkeypatch.setattr(runner, "SCRIPT", str(script))
+    path.write_text(source.replace(old, new))
+    monkeypatch.setattr(runner, "SCRIPT", str(broken / "me_cleaner.py"))
     message = "MFS" if "MFS" in args else "Internal error"
     assert message in refused(tmp_path, IMAGES[name](), *args)
