@@ -1,0 +1,80 @@
+name: Hardware report
+description: You have flashed an image modified by me_cleaner, with any result
+title: "[report] <machine>"
+labels: [hardware-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow [docs/testing.md](https://github.com/NateTheSage/me_cleaner/blob/master/docs/testing.md).
+        **Don't attach firmware dumps**: they contain serial numbers, MAC addresses and license keys.
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: Vendor and model, or the motherboard. No serial numbers.
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+    validations:
+      required: true
+  - type: input
+    id: bios
+    attributes:
+      label: BIOS
+      description: Vendor and version, or coreboot
+    validations:
+      required: true
+  - type: input
+    id: options
+    attributes:
+      label: me_cleaner options
+      placeholder: "-s"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - "works: it boots and the ME is disabled after a cold boot"
+        - "no effect: it boots, but the ME is still running"
+        - "reverted: the firmware has restored the original descriptor"
+        - "no boot: the original firmware had to be flashed back"
+        - "other or not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: check_before
+    attributes:
+      label: Report of the original dump
+      description: The REPORT part of `me_cleaner.py -c original.bin`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: check_after
+    attributes:
+      label: Report of a new dump, made after the cold boot
+      description: Needed to list the machine as working
+      render: text
+  - type: textarea
+    id: status_before
+    attributes:
+      label: ME status before
+      description: "`sudo python3 -m mecleaner.status`"
+      render: text
+  - type: textarea
+    id: status_after
+    attributes:
+      label: ME status after the cold boot
+      description: Needed to list the machine as working
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Side effects and notes
+      description: Suspend, network, audio, shutdown, boot time, uptime...

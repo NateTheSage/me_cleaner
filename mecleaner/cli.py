@@ -23,6 +23,7 @@ from .image import (DESCRIPTOR_MAGIC, FPT_MAGIC, Descriptor, Error, Region,
                     start_end_to_flreg)
 from .output import check_output_paths, write_files
 from .platforms import find_disable_bit, find_platform, is_strippable
+from .report import make_report
 from .strip import strip
 from .verify import verify_changes, verify_fpt
 
@@ -189,7 +190,7 @@ def show_disable_bit(descriptor, fw):
         if not platform.tested:
             print("WARNING The position of the HAP bit on this platform "
                   "hasn't been confirmed\n"
-                  "        by a hardware test yet")
+                  "        by a hardware test yet, see docs/testing.md")
     strap = descriptor.region.read_u32(descriptor.fpsba + bit.offset)
     print("The {} bit is {}"
           .format(bit.name, "SET" if strap & bit.mask else "NOT SET"))
@@ -277,7 +278,13 @@ def run(args):
     masks = {}      # Changes expected in the descriptor, for verify_changes()
 
     descriptor, me = open_image(image, args)
-    fw = identify(me, bool(descriptor and descriptor.is_ich)) if me else None
+    try:
+        fw = identify(me, bool(descriptor and descriptor.is_ich)) if me \
+            else None
+    except Error as e:
+        if args.check and descriptor:
+            print(make_report(descriptor, None, len(image), e))
+        raise
     gen = fw.gen if fw else 1
     stripping = not args.check and not args.soft_disable_only
 
@@ -361,6 +368,8 @@ def run(args):
 
     if not args.check:
         print("Done! Good luck!")
+    elif fw:
+        print(make_report(descriptor, fw, len(image)))
 
 
 def main(argv=None):

@@ -1,3 +1,4 @@
+import itertools
 import json
 import pathlib
 import shutil
@@ -16,6 +17,7 @@ from runner import CASES, case_id, digests, run
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from mecleaner import status  # noqa: E402
 from mecleaner.platforms import PLATFORMS  # noqa: E402
 
 GOLDEN = json.loads(
@@ -335,6 +337,111 @@ def test_platforms_are_unambiguous():
     assert len(keys) == len(set(keys))
     assert all(p.hap_strap < p.strap_count and len(p.sources) > 1
                for p in PLATFORMS)
+
+
+def table_rows(name, title):
+    """Rows of the Markdown table that has the given first column title."""
+    lines = (ROOT / "docs" / name).read_text().split("\n")
+    start = next(i for i, line in enumerate(lines)
+                 if line.startswith("| " + title))
+    rows = itertools.takewhile(lambda line: line.startswith("|"),
+                               lines[start + 2:])
+    return [[cell.strip(" `") for cell in row.strip("|").split("|")]
+            for row in rows]
+
+
+def test_platforms_are_documented():
+    expected = [[p.name, ", ".join("%d.%d" % v for v in p.versions),
+                 str(p.strap_count), "PCHSTRP%d" % p.hap_strap,
+                 "%#x" % (0x102 + p.hap_strap * 4),
+                 "yes" if p.tested else "no"] for p in PLATFORMS]
+    rows = table_rows("platforms.md", "PCH ")
+    assert [row[:5] + row[6:] for row in rows] == expected
+
+
+def test_tested_platforms_have_a_hardware_report():
+    rows = table_rows("compatibility.md", "Machine")
+    assert all(row[-1].startswith("[") for row in rows), "missing report link"
+    works = {row[1] for row in rows if row[5] == "works"}
+    assert {p.name for p in PLATFORMS if p.tested} == \
+        works & {p.name for p in PLATFORMS}
+
+
+def report(tmp_path, image):
+    (tmp_path / "in").write_bytes(image)
+    out = run(tmp_path, "-c", "in").stdout
+    return out[out.index("----- REPORT"):out.index("----- END")]
+
+
+def test_report(tmp_path):
+    text = report(tmp_path, IMAGES["me16_ifwi_full"]())
+    assert "ME 16.1.0.1 (generation 4, UNKNOWN key)" in text
+    assert "Platform: Alder Point-S" in text
+    assert "HAP in PCHSTRP55, NOT SET (0x00000000)" in text
+    assert "Straps:" not in text
+
+
+@pytest.mark.parametrize("name, bit", [
+    ("me8_full", "AltMeDisable in PCHSTRP10, NOT SET"),
+    ("me11_full", "HAP in PCHSTRP0, NOT SET"),
+    ("me5_full", "generation 1"),
+])
+def test_report_of_older_versions(tmp_path, name, bit):
+    text = report(tmp_path, IMAGES[name]())
+    assert bit in text
+    assert "Platform:" not in text
+
+
+@pytest.mark.parametrize("version, bpdt_type, straps", [
+    ((13, 0), 2, 69), ((18, 0), 1, 130),
+])
+def test_report_of_unknown_platforms_has_the_straps(tmp_path, version,
+                                                    bpdt_type, straps):
+    image = images.full(images.me_ifwi(version + (0, 1), bpdt_type),
+                        straps=straps)
+    image[FPSBA + 60 * 4:FPSBA + 60 * 4 + 4] = b"\x78\x56\x34\x12"
+    text = report(tmp_path, image)
+    assert "position unknown" in text
+    straps_text = text[text.index("Straps:"):].split("\n")[1:-1]
+    values = [v for line in straps_text for v in line.split(":")[1].split()]
+    assert len(values) == straps
+    assert values[60] == "12345678"
+
+
+def fake_sys(tmp_path, hfsts1, driver):
+    if driver:
+        path = tmp_path / "class/mei/mei0/fw_status"
+        data = "{:08X}\n00000000\n".format(hfsts1).encode()
+    else:
+        path = tmp_path / "bus/pci/devices/0000:00:16.0/config"
+        data = b"\x86\x80".ljust(0xb, b"\0") + b"\x07" + bytes(0x34) + \
+            hfsts1.to_bytes(4, "little") + bytes(0xbc)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(data)
+    return path
+
+
+@pytest.mark.parametrize("driver", [True, False])
+@pytest.mark.parametrize("hfsts1, verdict", [
+    # Working state, operation state, mode and error documented by System76
+    (5 | 1 << 6 | 1 << 9, "RUNNING"),
+    (4 | 1 << 6 | 2 << 12 | 3 << 16, "DISABLED"),
+    (2 | 3 << 12, "UNCLEAR"),
+    (0xffffffff, "UNKNOWN"),
+])
+def test_status(tmp_path, capsys, driver, hfsts1, verdict):
+    fake_sys(tmp_path, hfsts1, driver)
+    assert status.main(tmp_path) == 0
+    assert "ME: " + verdict in capsys.readouterr().out
+
+
+def test_status_is_unknown_without_device_or_permissions(tmp_path, capsys):
+    assert status.main(tmp_path) == 1
+    assert "UNKNOWN: the ME device" in capsys.readouterr().out
+    config = fake_sys(tmp_path, 5, False)
+    config.write_bytes(config.read_bytes()[:64])
+    assert status.main(tmp_path) == 1
+    assert "root" in capsys.readouterr().out
 
 
 def test_import_has_no_side_effects(tmp_path):

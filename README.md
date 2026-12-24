@@ -74,7 +74,13 @@ asked to disable itself with the HAP bit:
 The position of the bit depends on the chipset. ME 12, 14, 15 and 16 are
 supported on the platforms listed in [docs/platforms.md](docs/platforms.md),
 everything else is refused. **None of these positions has been confirmed by a
-hardware test of this version yet.**
+hardware test of this version yet.** If you can recover from a failed flash,
+[docs/testing.md](docs/testing.md) explains how to test one and report the
+result; the confirmed machines are in
+[docs/compatibility.md](docs/compatibility.md).
+
+Intel PTT, the firmware TPM, is part of the ME: before disabling it make sure
+that your disk encryption doesn't depend on it (see the guide).
 
 On the laptops that only support Modern Standby (S0ix) expect a higher power
 usage during the suspension: System76 has measured around 3 W instead of 1 W.
@@ -122,6 +128,8 @@ https://github.com/corna/me_cleaner/wiki/How-to-apply-me_cleaner).
 | `strip.py`     | Removal and relocation of the partitions and modules       |
 | `verify.py`    | Checks on the result, independent from the code above      |
 | `output.py`    | Writing of the files                                       |
+| `report.py`    | Summary printed by `-c`, for the hardware reports          |
+| `status.py`    | Status of the ME on the running system                     |
 | `cli.py`       | Command line and sequence of the operations                |
 
 See [tests/README.md](tests/README.md) for the tests.

@@ -1,0 +1,30 @@
+name: Unsupported platform
+description: me_cleaner refuses your dump, or doesn't know where the HAP bit is
+title: "[platform] <machine>"
+labels: [platform]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Nothing has to be flashed for this, a dump is enough.
+        **Don't attach firmware dumps**: they contain serial numbers, MAC addresses and license keys.
+  - type: input
+    id: machine
+    attributes:
+      label: Machine and CPU
+      description: No serial numbers
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: The whole output of `me_cleaner.py -c dump.bin`, including the straps
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Position of the HAP bit
+      description: If you know it, with the source (datasheet, coreboot, Intel FIT...)

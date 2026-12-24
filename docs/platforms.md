@@ -15,6 +15,8 @@ the descriptor (`FLMAP1[31:24]`).
 | Alder Point-P   | 16.0, 16.1 | 70     | PCHSTRP31 | `0x17e` | D, I, F      | no |
 | Alder Point-S   | 16.0, 16.1 | 115    | PCHSTRP55 | `0x1de` | D, I, P, F   | no |
 
+To change *Hardware test* to *yes* see [compatibility.md](compatibility.md).
+
 *Byte* is the offset in the flash when the straps start at `0x100`, as in all
 the descriptors seen so far. *Hardware test* means that somebody has flashed an
 image modified by this version and checked that the ME is disabled.
@@ -57,5 +59,6 @@ D, P and T might have common origins, so their agreement is not a proof either.
 | Alder Lake N (ME 16.50)   | No descriptor seen                              |
 | Meteor Lake (ME 18) and later | Different firmware layout (D: byte `0x21e`) |
 
-To support one of them a dump of the flash descriptor is needed: the first
-4 KiB of the flash. Check it for personal data before sharing it.
+To support one of them the straps in its descriptor are needed. `me_cleaner.py
+-c` prints them, together with everything else that is useful: please paste its
+report in an issue.
