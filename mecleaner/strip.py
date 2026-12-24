@@ -299,8 +299,27 @@ def strip_ftpr_gen3(me, fw, relocate, keep_modules):
     return end_data
 
 
+def erase_except(me, start, end, protected):
+    for p_start, p_end in sorted(protected):
+        if p_start < end and start < p_end:
+            me.erase(start, p_start)
+            start = p_end
+    me.erase(start, end)
+
+
 def remove_partitions(me, fw, whitelist, blacklist):
     """Erase the unneeded partitions, return the ones that are kept."""
+    def is_kept(name):
+        return name in UNREMOVABLE_PARTITIONS or name in whitelist or \
+            (blacklist and name not in blacklist)
+
+    # Some partitions overlap: in ME 11 DLMP ends after the beginning of MFS
+    # and FTUP contains NFTP, WCOD and LOCL. The FTPR partition isn't
+    # protected, as most of it is going to be removed anyway.
+    protected = [(p.offset, p.offset + p.length) for p in fw.partitions
+                 if is_kept(p.name) and p.name != "FTPR" and
+                 not p.is_nvram and p.offset != 0 and p.length != 0 and
+                 p.offset + p.length <= me.size]
     kept = []
 
     for i, partition in enumerate(fw.partitions):
@@ -322,12 +341,11 @@ def remove_partitions(me, fw, whitelist, blacklist):
         else:
             print(" {:<4} (0x{:08x} - 0x{:09x}, 0x{:08x} total bytes): "
                   .format(name, start, end, length), end="")
-            if name in UNREMOVABLE_PARTITIONS or name in whitelist or \
-               (blacklist and name not in blacklist):
+            if is_kept(name):
                 kept.append(partition)
                 print("NOT removed")
             else:
-                me.erase(start, end)
+                erase_except(me, start, end, protected)
                 print("removed")
 
     return kept

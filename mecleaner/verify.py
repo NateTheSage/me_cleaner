@@ -67,6 +67,6 @@ def verify_fpt(me, fw, kept, before):
         if partition.name != "FTPR" and \
            me.read(partition.offset, partition.length) != \
            before[start:start + partition.length]:
-            raise Error("The {} partition was meant to be kept, but it "
-                        "overlaps a removed one: keep that too. Nothing has "
-                        "been written".format(partition.name))
+            raise Error("Internal error: the {} partition was meant to be "
+                        "kept, but it has been modified. Nothing has been "
+                        "written".format(partition.name))
