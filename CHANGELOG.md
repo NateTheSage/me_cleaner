@@ -1,6 +1,19 @@
 # Changelog
 
-## 1.3 (unreleased)
+## 1.3b1 (2026-12-24)
+
+**This is a beta. On ME 12 and later nobody has tested this version on real
+hardware yet: a wrong flash can leave the computer unable to boot.** Use it only
+if you have an external programmer and a backup of the original firmware, and
+read the [testing guide](
+https://github.com/NateTheSage/me_cleaner/blob/v1.3b1/docs/testing.md) first,
+also for the disks unlocked by the TPM. Failures have been [reported with other
+tools](
+https://github.com/NateTheSage/me_cleaner/blob/v1.3b1/docs/platforms.md#reports-from-other-tools)
+on the ThinkPad T14 Gen 3, an MSI Z790 and recent Gigabyte boards.
+
+Please [report the result](
+https://github.com/NateTheSage/me_cleaner/issues/new/choose), good or bad.
 
 ### New
 

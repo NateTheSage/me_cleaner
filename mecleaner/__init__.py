@@ -14,4 +14,4 @@
 
 """Tool for partial deblobbing of Intel ME/TXE firmware images."""
 
-__version__ = "1.3.dev0"
+__version__ = "1.3b1"

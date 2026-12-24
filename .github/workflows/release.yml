@@ -33,6 +33,9 @@ jobs:
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$TAG" --draft --verify-tag --title "$TAG"
-          --notes-file notes.md me_cleaner.pyz me_cleaner.pyz.sha256
+        run: |
+          # Betas (e.g. v1.3b1) must not become the latest release
+          case "$TAG" in *[ab]*|*rc*) pre=true;; *) pre=false;; esac
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            --prerelease=$pre --notes-file notes.md \
+            me_cleaner.pyz me_cleaner.pyz.sha256
