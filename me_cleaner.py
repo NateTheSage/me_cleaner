@@ -19,9 +19,12 @@ from __future__ import division, print_function
 import argparse
 import binascii
 import hashlib
+import io
 import itertools
+import os
 import shutil
 import sys
+import tempfile
 from struct import pack, unpack
 
 
@@ -51,6 +54,16 @@ pubkeys_md5 = {
     "be900fef868f770d266b1fc67e887e69": ("SPS", ("2.x.x.x",)),
     "4622e3f2cb212a89c90a4de3336d88d2": ("SPS", ("3.x.x.x",)),
     "31ef3d950eac99d18e187375c0764ca4": ("SPS", ("4.x.x.x",))
+}
+
+
+# Major versions that can be modified, for each generation. Anything else is
+# refused: in particular from ME 12 onwards the firmware has a different layout
+# and the position of the HAP bit depends on the PCH.
+supported_versions = {
+    1: {"ME": range(1, 6)},
+    2: {"ME": range(6, 11), "TXE": (1, 2), "SPS": (2, 3)},
+    3: {"ME": (11,), "TXE": (3,), "SPS": (4,)}
 }
 
 
@@ -116,13 +129,10 @@ class RegionFile:
         else:
             raise OutOfRegionException()
 
-    def save(self, filename, size):
+    def copy(self, size):
         if self.region_start + size <= self.region_end:
             self.f.seek(self.region_start)
-            copyf = open(filename, "w+b")
-            for i in range(0, size, 4096):
-                copyf.write(self.f.read(min(size - i, 4096)))
-            return copyf
+            return io.BytesIO(self.f.read(size))
         else:
             raise OutOfRegionException()
 
@@ -472,6 +482,137 @@ def start_end_to_flreg(start, end):
     return (start & 0x7fff000) >> 12 | ((end - 1) & 0x7fff000) << 4
 
 
+def is_supported(gen, variant, major):
+    """Whether this firmware can be modified. variant is None if unknown."""
+    variants = supported_versions.get(gen, {})
+    if variant is None:
+        return any(major in majors for majors in variants.values())
+    return major in variants.get(variant, ())
+
+
+def changed_offsets(before, after):
+    for start in range(0, len(before), 4096):
+        old = before[start:start + 4096]
+        new = after[start:start + 4096]
+        if old != new:
+            for i, (a, b) in enumerate(zip(bytearray(old), bytearray(new))):
+                if a != b:
+                    yield start + i, a, b
+
+
+def verify_changes(before, after, me_start, me_end, descriptor_masks,
+                   me_writable, me_table_end):
+    """Check that nothing but the requested changes has been made.
+
+    descriptor_masks maps the offset of each 32-bit word that can change
+    outside of the ME region to the mask of the bits that can change.
+    If me_table_end is not None, the changes in the ME region after that offset
+    can only be erasures.
+    """
+    for offset, old, new in changed_offsets(before, after):
+        if me_start <= offset < me_end:
+            valid = me_writable and (me_table_end is None or new == 0xff or
+                                     offset < me_table_end)
+        else:
+            mask = descriptor_masks.get(offset & ~3, 0)
+            valid = (old ^ new) & ~(mask >> (offset & 3) * 8) & 0xff == 0
+
+        if not valid:
+            sys.exit("Internal error: unexpected change at {:#x}, nothing has "
+                     "been written".format(offset))
+
+
+def verify_fpt(mef, gen, ftpr_offset, kept_partitions, before):
+    """Check the FPT and the content of the additional kept partitions."""
+    mef.seek(0)
+    header = bytearray(mef.read(0x30))
+    entries = unpack("<I", header[0x14:0x18])[0]
+    table = mef.read(entries * 0x20)
+    names = [table[i:i + 4] for i in range(0, len(table), 0x20)]
+
+    valid = sum(header[0x10 if gen == 3 else 0:]) & 0xff == 0 and \
+        b"FTPR" in names and \
+        unpack("<I", table[names.index(b"FTPR") * 0x20 + 0x8:][:4])[0] == \
+        ftpr_offset
+
+    for i in range(0, len(kept_partitions), 0x20):
+        name, start, size = unpack("<4s4xII", kept_partitions[i:i + 0x10])
+        if name != b"FTPR":
+            mef.seek(start)
+            start += mef.region_start
+            if mef.read(size) != before[start:start + size]:
+                sys.exit("The {} partition was meant to be kept, but it "
+                         "overlaps a removed one: keep that too. Nothing has "
+                         "been written"
+                         .format(name.rstrip(b"\x00").decode("ascii")))
+
+    if not valid:
+        sys.exit("Internal error: the resulting partition table is not valid, "
+                 "nothing has been written")
+
+
+def check_output_paths(source, output, others):
+    """Refuse the outputs that would destroy the input or each other."""
+    paths = [os.path.realpath(source)]
+    for path in ([output] if output else []) + others:
+        real = os.path.realpath(path)
+        if real in paths or (os.path.exists(real) and
+                             os.path.samefile(real, source)):
+            sys.exit("\"{}\" is used more than once as input or output"
+                     .format(path))
+        paths.append(real)
+
+    for path in paths[1:]:
+        if os.path.exists(path) and not os.path.isfile(path):
+            sys.exit("\"{}\" is not a regular file".format(path))
+
+
+def write_files(files):
+    """Write a list of (path, data, mode_from).
+
+    The data goes to temporary files. Only when all of them have been written
+    and read back they are moved to their final position. The permissions are copied from mode_from, if set.
+    """
+    umask = os.umask(0)
+    os.umask(umask)
+    pending = []
+
+    try:
+        for path, data, mode_from in files:
+            path = os.path.realpath(path)
+            fd, tmp = tempfile.mkstemp(prefix=".me_cleaner-",
+                                       dir=os.path.dirname(path))
+            pending.append((tmp, path))
+            with os.fdopen(fd, "wb") as tmpf:
+                tmpf.write(data)
+                tmpf.flush()
+                os.fsync(tmpf.fileno())
+            with open(tmp, "rb") as tmpf:
+                if tmpf.read() != data:
+                    sys.exit("The data written for \"{}\" doesn't match, "
+                             "nothing has been modified".format(path))
+
+            if mode_from:
+                shutil.copymode(mode_from, tmp)
+            else:
+                os.chmod(tmp, 0o666 & ~umask)
+            if os.path.exists(path) and hasattr(os, "chown"):
+                stat = os.stat(path)
+                try:
+                    os.chown(tmp, stat.st_uid, stat.st_gid)
+                except OSError:
+                    pass    # Only root can keep the owner of others' files
+
+        while pending:
+            getattr(os, "replace", os.rename)(*pending[0])
+            pending.pop(0)
+    except EnvironmentError as e:
+        sys.exit("Can't write the output: {}".format(e))
+    finally:
+        for tmp, _ in pending:
+            os.remove(tmp)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Tool to remove as much code "
                                      "as possible from Intel ME/TXE firmware "
@@ -543,9 +684,18 @@ if __name__ == "__main__":
         sys.exit("Relocation is not yet supported with custom whitelist or "
                  "blacklist")
 
+    check_output_paths(args.file, args.output,
+                       [path for path in (args.extract_descriptor,
+                                          args.extract_me) if path])
+
     gen = None
 
-    f = open(args.file, "rb" if args.check or args.output else "r+b")
+    # All the changes are made in memory: the files are written at the end,
+    # only if everything went well.
+    with open(args.file, "rb") as inputf:
+        original = inputf.read()
+    f = io.BytesIO(original)
+    outputs = []
     magic0 = f.read(4)
     f.seek(0x10)
     magic10 = f.read(4)
@@ -586,6 +736,13 @@ if __name__ == "__main__":
 
         if me_start >= me_end:
             print("The ME region in this image has already been disabled")
+            if magic0 != b"\x5a\xa5\xf0\x0f":
+                sys.exit("Without an ME firmware its version can't be "
+                         "determined, nothing to do")
+        elif me_end > len(original):
+            sys.exit("The ME region ends at {:#x}, but the image is only {:#x} "
+                     "bytes long: this dump is incomplete"
+                     .format(me_end, len(original)))
         else:
             mef = RegionFile(f, me_start, me_end)
 
@@ -683,9 +840,11 @@ if __name__ == "__main__":
 
         if pubkey_md5 in pubkeys_md5:
             variant, pubkey_versions = pubkeys_md5[pubkey_md5]
+            supported = is_supported(gen, variant, version[0])
             print("Public key match: Intel {}, firmware versions {}"
                   .format(variant, ", ".join(pubkey_versions)))
         else:
+            supported = is_supported(gen, None, version[0])
             if version[0] >= 6:
                 variant = "ME"
             else:
@@ -696,13 +855,29 @@ if __name__ == "__main__":
                   "maintainer!"
                   .format(pubkey_md5, variant))
 
-    if not args.check and args.output:
-        f.close()
-        shutil.copy(args.file, args.output)
-        f = open(args.output, "r+b")
+        if not args.check:
+            if not supported:
+                sys.exit("Firmware version {} is not supported, nothing has "
+                         "been modified".format(".".join(map(str, version))))
 
-    if me_start < me_end:
-        mef = RegionFile(f, me_start, me_end)
+            if gen != 1 and not args.soft_disable_only and fpt_offset != 0x10:
+                sys.exit("Unsupported FPT position ({:#x}), nothing has been "
+                         "modified".format(fpt_offset))
+
+    # ME 6 Ignition
+    me6_ignition = False
+    if gen == 2 and not args.check and not args.soft_disable_only and \
+       variant == "ME" and version[0] == 6:
+        mef.seek(ftpr_offset + 0x20)
+        num_modules = unpack("<I", mef.read(4))[0]
+        mef.seek(ftpr_offset + 0x290 + (num_modules + 1) * 0x60)
+        data = mef.read(0xc)
+        me6_ignition = data[0x0:0x4] == b"$SKU" and \
+            data[0x8:0xc] == b"\x00\x00\x00\x00"
+
+    if gen != 1 and not args.check and not me6_ignition:
+        print("Checking the FTPR RSA signature of the input... ", end="")
+        print_check_partition_signature(mef, ftpr_offset + ftpr_mn2_offset)
 
     if me_start > 0:
         fdf = RegionFile(f, fd_start, fd_end)
@@ -724,6 +899,8 @@ if __name__ == "__main__":
             pchstrp10 = unpack("<I", fdf.read(4))[0]
             print("The AltMeDisable bit is " +
                   ("SET" if pchstrp10 & 1 << 7 else "NOT SET"))
+        elif not supported:
+            print("The position of the HAP bit is not known for this version")
         else:
             fdf.seek(fpsba)
             pchstrp0 = unpack("<I", fdf.read(4))[0]
@@ -741,19 +918,9 @@ if __name__ == "__main__":
             mef = RegionFile(f, me_start, me_end)
             mef.fill_all(b"\xff")
 
-    # ME 6 Ignition: wipe everything
-    me6_ignition = False
-    if gen == 2 and not args.check and not args.soft_disable_only and \
-       variant == "ME" and version[0] == 6:
-        mef.seek(ftpr_offset + 0x20)
-        num_modules = unpack("<I", mef.read(4))[0]
-        mef.seek(ftpr_offset + 0x290 + (num_modules + 1) * 0x60)
-        data = mef.read(0xc)
-
-        if data[0x0:0x4] == b"$SKU" and data[0x8:0xc] == b"\x00\x00\x00\x00":
-            print("ME 6 Ignition firmware detected, removing everything...")
-            mef.fill_all(b"\xff")
-            me6_ignition = True
+    if me6_ignition:
+        print("ME 6 Ignition firmware detected, removing everything...")
+        mef.fill_all(b"\xff")
 
     if gen != 1 and not args.check:
         if not args.soft_disable_only and not me6_ignition:
@@ -900,7 +1067,7 @@ if __name__ == "__main__":
         if args.truncate:
             print("Extracting the descriptor to \"{}\"..."
                   .format(args.extract_descriptor))
-            fdf_copy = fdf.save(args.extract_descriptor, fd_end - fd_start)
+            fdf_copy = fdf.copy(fd_end - fd_start)
 
             if bios_start == me_end:
                 print("Modifying the regions of the extracted descriptor...")
@@ -929,33 +1096,64 @@ if __name__ == "__main__":
         else:
             print("Extracting the descriptor to \"{}\"..."
                   .format(args.extract_descriptor))
-            fdf_copy = fdf.save(args.extract_descriptor, fd_end - fd_start)
+            fdf_copy = fdf.copy(fd_end - fd_start)
 
-        fdf_copy.close()
+        outputs.append((args.extract_descriptor, fdf_copy.getvalue(), None))
 
     if gen != 1:
         if args.extract_me:
             if args.truncate:
                 print("Extracting and truncating the ME image to \"{}\"..."
                       .format(args.extract_me))
-                mef_copy = mef.save(args.extract_me, end_addr)
+                mef_copy = mef.copy(end_addr)
             else:
                 print("Extracting the ME image to \"{}\"..."
                       .format(args.extract_me))
-                mef_copy = mef.save(args.extract_me, me_end - me_start)
+                mef_copy = mef.copy(me_end - me_start)
 
             if not me6_ignition:
                 print("Checking the FTPR RSA signature of the extracted ME "
                       "image... ", end="")
                 print_check_partition_signature(mef_copy,
                                                 ftpr_offset + ftpr_mn2_offset)
-            mef_copy.close()
+            outputs.append((args.extract_me, mef_copy.getvalue(), None))
 
         if not me6_ignition:
             print("Checking the FTPR RSA signature... ", end="")
             print_check_partition_signature(mef, ftpr_offset + ftpr_mn2_offset)
 
-    f.close()
+    if not args.check:
+        print("Checking the changes...")
+        result = f.getvalue()
+        stripped = not args.soft_disable_only
+
+        masks = {}
+        if me_start > 0:
+            if gen == 1:
+                masks[fd_start + fisba] = masks[fd_start + fmsba] = 1
+                if stripped:
+                    masks[frba + 0x8] = 0xffffffff
+            elif args.soft_disable or args.soft_disable_only:
+                if gen == 3:
+                    masks[fd_start + fpsba] = 1 << 16
+                else:
+                    masks[fd_start + fpsba + 0x28] = 1 << 7
+            if args.descriptor:
+                masks[fd_start + fmba + 0x4] = 0xffffffff
+
+        if gen != 1 and stripped and not me6_ignition:
+            table_end = me_start + 0x30 + len(partitions)
+            verify_fpt(mef, gen, ftpr_offset, unremovable_part_fpt, original)
+        else:
+            table_end = me_start
+
+        # The relocation moves the FTPR partition over other data
+        verify_changes(original, result, me_start, me_end, masks, stripped,
+                       None if args.relocate else table_end)
+
+        outputs.insert(0, (args.output or args.file, result, args.file))
+
+    write_files(outputs)
 
     if not args.check:
         print("Done! Good luck!")

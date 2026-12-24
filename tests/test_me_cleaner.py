@@ -5,6 +5,7 @@ from struct import unpack_from
 import pytest
 
 import images
+import runner
 from images import (FPSBA, FMSBA, FRBA, FTPR, FTPR_SIZE, IMAGES, ME_END,
                     ME_START, NFTP, NFTP_SIZE)
 from runner import CASES, case_id, digests, run
@@ -137,16 +138,12 @@ def test_unknown_image_is_refused(tmp_path):
     assert "Unknown image" in result.stderr
 
 
-# Known unsafe behaviour. strict makes these fail as soon as it is fixed, so
-# the marker has to be removed together with the fix.
-
 def corrupted():
     image = IMAGES["me8"]()
     image[FTPR + 0x700] ^= 1    # covered by the manifest signature
     return image
 
 
-@pytest.mark.xfail(strict=True, reason="signature is checked after writing")
 def test_invalid_signature_leaves_input_untouched(tmp_path):
     image = corrupted()
     (tmp_path / "in").write_bytes(image)
@@ -154,15 +151,123 @@ def test_invalid_signature_leaves_input_untouched(tmp_path):
     assert_same((tmp_path / "in").read_bytes(), image)
 
 
-@pytest.mark.xfail(strict=True, reason="signature is checked after writing")
 def test_invalid_signature_leaves_no_output(tmp_path):
     (tmp_path / "in").write_bytes(corrupted())
     assert run(tmp_path, "-O", "out", "in").returncode != 0
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.xfail(strict=True, reason="ME 12+ is handled as if it was ME 11")
 @pytest.mark.parametrize("flag", ["-s", "-S"])
 def test_me12_is_refused(tmp_path, flag):
     (tmp_path / "in").write_bytes(IMAGES["me12_full"]())
     assert run(tmp_path, flag, "-O", "out", "in").returncode != 0
+
+
+@pytest.mark.parametrize("flag", ["-s", "-S"])
+def test_me12_message(tmp_path, flag):
+    (tmp_path / "in").write_bytes(IMAGES["me12_full"]())
+    result = run(tmp_path, flag, "-O", "out", "in")
+    assert "12.0.0.1 is not supported" in result.stderr
+    assert [f.name for f in tmp_path.iterdir()] == ["in"]
+
+
+def test_me12_check_does_not_guess_the_hap_bit(tmp_path):
+    (tmp_path / "in").write_bytes(IMAGES["me12_full"]())
+    assert "HAP bit is not known" in run(tmp_path, "-c", "in").stdout
+
+
+def refused(tmp_path, image, *args):
+    """Run in place and check that no file is modified or created."""
+    (tmp_path / "in").write_bytes(image)
+    result = run(tmp_path, *(args + ("in",)))
+    assert result.returncode != 0
+    assert "Traceback" not in result.stderr, result.stderr
+    assert_same((tmp_path / "in").read_bytes(), image)
+    assert [f.name for f in tmp_path.iterdir()] == ["in"]
+    return result.stderr
+
+
+def test_incomplete_dump_is_refused(tmp_path):
+    image = IMAGES["me11_full"]()[:ME_END - 0x1000]
+    assert "incomplete" in refused(tmp_path, image, "-S")
+
+
+def test_disabled_me_region_is_refused(tmp_path):
+    image = IMAGES["me11_full"]()
+    image[FRBA + 8:FRBA + 12] = b"\xff\x7f\x00\x00"
+    assert "nothing to do" in refused(tmp_path, image, "-s")
+
+
+def test_fpt_without_rom_bypass_is_refused(tmp_path):
+    image = IMAGES["me8"]()
+    image[0:0xb0 - 0x10] = image[0x10:0xb0]
+    assert "FPT position" in refused(tmp_path, image)
+
+
+def test_kept_partition_overlapping_a_removed_one_is_refused(tmp_path):
+    # In ME 11 FTUP contains NFTP, WCOD and LOCL
+    image = IMAGES["me11"]()
+    images.fpt(image, images.PARTITIONS + [(b"FTUP", NFTP, 0x3800, 0)])
+    assert "NFTP" in refused(tmp_path, image, "-w", "NFTP")
+    clean(tmp_path, image, "-w", "NFTP,FTUP")
+
+
+@pytest.mark.parametrize("args", [
+    ["-O", "in"], ["-O", "x", "-M", "x"], ["-D", "in"], ["-M", "./in"],
+    ["-O", "missing/out"],
+])
+def test_bad_output_paths_are_refused(tmp_path, args):
+    refused(tmp_path, IMAGES["me11_full"](), "-S", *args)
+
+
+def test_output_is_all_or_nothing(tmp_path):
+    refused(tmp_path, IMAGES["me11_full"](), "-S", "-O", "out", "-D", "ifd",
+            "-M", "missing/me")
+
+
+def test_in_place_equals_separate_output(tmp_path):
+    image = IMAGES["me11_full"]()
+    out = clean(tmp_path, image, "-S")
+    (tmp_path / "in").chmod(0o640)
+    result = run(tmp_path, "-S", "in")
+    assert result.returncode == 0, result.stderr
+    assert_same((tmp_path / "in").read_bytes(), out)
+    assert (tmp_path / "in").stat().st_mode & 0o777 == 0o640
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["in", "out"]
+
+
+def test_in_place_through_a_symlink(tmp_path):
+    (tmp_path / "in").write_bytes(IMAGES["me11_full"]())
+    (tmp_path / "link").symlink_to("in")
+    assert run(tmp_path, "-s", "link").returncode == 0
+    assert (tmp_path / "link").is_symlink()
+    assert (tmp_path / "in").read_bytes()[FPSBA + 2] & 1
+
+
+# Break the script on purpose: the final checks have to notice it
+
+@pytest.mark.parametrize("name, args, old, new", [
+    ("me11_full", ["-s"], "pchstrp0 |= (1 << 16)", "pchstrp0 |= (3 << 16)"),
+    ("me8_full", ["-s"], "fdf.write_to(fpsba + 0x28,",
+     "fdf.write_to(fpsba + 0x2c,"),
+    ("me11_full", ["-s"], 'print("Checking the changes...")',
+     "f.seek(me_end); f.write(b'!')"),
+    ("me11_full", ["-s"], 'print("Checking the changes...")',
+     "f.seek(me_end - 1); f.write(b'\\xff')"),
+    ("me8", [], "f.fill_range(offset, end, b\"\\xff\")",
+     "f.fill_range(offset, end, b\"\\x00\")"),
+    ("me8", [], "pack(\"B\", checksum)", "pack(\"B\", checksum ^ 1)"),
+    ("me8", ["-w", "MFS"], "if part_name in whitelist or",
+     "if part_name == 'MFS':\n"
+     "                        mef.fill_range(part_start, part_end, b'\\xff')\n"
+     "                    if part_name in whitelist or"),
+])
+def test_final_checks_catch_wrong_changes(tmp_path, monkeypatch, name, args,
+                                          old, new):
+    source = pathlib.Path(runner.SCRIPT).read_text()
+    assert source.count(old) == 1
+    script = tmp_path.parent / (tmp_path.name + "-broken.py")
+    script.write_text(source.replace(old, new))
+    monkeypatch.setattr(runner, "SCRIPT", str(script))
+    message = "MFS" if "MFS" in args else "Internal error"
+    assert message in refused(tmp_path, IMAGES[name](), *args)

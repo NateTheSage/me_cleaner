@@ -54,6 +54,16 @@ usually not trivial, as the Intel ME firmware region is often non-writable from
 the OS (and it's not a safe option anyways), requiring the use of an external
 SPI programmer.
 
+The changes are checked before anything is written: if the image isn't
+supported, its signature isn't valid or anything unexpected happens, the input
+is left untouched and no output is created. This says nothing about whether
+your board will boot with the modified firmware, so always keep a backup of the
+original dump.
+
+ME 12 and later are currently refused: the position of the HAP bit depends on
+the chipset and earlier versions of _me\_cleaner_ set the wrong bit on most of
+them.
+
 ## Results
 
 For generation 1 (before Nehalem, ME version <= 5) this tool removes the whole
@@ -64,7 +74,7 @@ removes almost everything, leaving only the two fundamental modules needed for
 the correct boot, `ROMP` and `BUP`. The firmware size is reduced from 1.5 MB
 (non-AMT firmware) or 5 MB (AMT firmware) to ~90 kB.
 
-For generation 3 (from Skylake onwards, ME version >= 11) the ME subsystem and
+For generation 3 (Skylake and Kaby Lake, ME version 11) the ME subsystem and
 the firmware structure have changed, requiring substantial changes
 in _me\_cleaner_. The fundamental modules required for the correct boot are now
 four (`rbe`,  `kernel`, `syslib` and `bup`) and the minimum firmware size is
