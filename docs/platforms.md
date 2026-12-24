@@ -1,0 +1,61 @@
+# Position of the HAP bit in ME 12 and later
+
+The HAP bit is bit 16 of a PCH strap, in the flash descriptor. The platform is
+recognized from the ME version and from the number of PCH straps declared by
+the descriptor (`FLMAP1[31:24]`).
+
+| PCH             | ME         | Straps | HAP      | Byte    | Sources       | Hardware test |
+|-----------------|------------|:------:|----------|---------|---------------|:-------------:|
+| Cannon Point-LP | 12.0       | 69     | PCHSTRP28 | `0x172` | P, T, F      | no |
+| Cannon Point-H  | 12.0       | 90     | PCHSTRP32 | `0x182` | T, F         | no |
+| Comet Point-LP  | 14.0, 14.1 | 69     | PCHSTRP28 | `0x172` | D, T, F      | no |
+| Comet Point-H   | 14.0, 14.1 | 90     | PCHSTRP32 | `0x182` | D, P, F      | no |
+| Tiger Point-LP  | 15.0       | 70     | PCHSTRP31 | `0x17e` | D, P, F      | no |
+| Tiger Point-H   | 15.0       | 101    | PCHSTRP37 | `0x196` | D, T, F      | no |
+| Alder Point-P   | 16.0, 16.1 | 70     | PCHSTRP31 | `0x17e` | D, I, F      | no |
+| Alder Point-S   | 16.0, 16.1 | 115    | PCHSTRP55 | `0x1de` | D, I, P, F   | no |
+
+*Byte* is the offset in the flash when the straps start at `0x100`, as in all
+the descriptors seen so far. *Hardware test* means that somebody has flashed an
+image modified by this version and checked that the ME is disabled.
+
+## Sources
+
+ * **D**: `HAP_OFFSET` in `src/soc/intel/common/block/include/intelblocks/me_*.h`
+   of [Dasharo coreboot](https://github.com/Dasharo/coreboot)
+ * **I**: `csme_strap_words` in coreboot's `util/ifdtool/ifdtool.c`, which also
+   uses the number of straps
+ * **P**: [corna/me_cleaner#384](https://github.com/corna/me_cleaner/pull/384),
+   only where it agrees: it has a single position for each ME version
+ * **T**: [me_cleaner_thinkpad](https://github.com/MangoKiwiPlumGrape/me_cleaner_thinkpad)
+ * **F**: the descriptors published in
+   [system76/firmware-open](https://github.com/system76/firmware-open). They
+   give the number of straps of each platform. They also support the position:
+   on all the boards of a platform the strap has the same peculiar form
+   (`0x800x01b8`, `0x800x0xb0`, `0xc20x00b0`, `0x400x0x30` or `0x830`), which
+   follows it from one position to the other. This is a hint, not a proof.
+
+The sources disagree on the Comet Lake H laptops, which have a Comet Point-H.
+D chooses from the CPU instead of the PCH: it has `0x182` for Comet Lake S and
+would use `0x172` for them, but it doesn't mention this combination. Here
+`0x182` is used for both, since the strap belongs to the PCH: in F the laptops
+with Comet Lake S and H have the same number of straps, the peculiar strap is
+in the same position and PCHSTRP28 is 0. This is the first platform to test.
+
+D, P and T might have common origins, so their agreement is not a proof either.
+
+`tests/check_system76.py` repeats the checks on these firmwares.
+
+## Refused platforms
+
+| Platform                  | Reason                                          |
+|---------------------------|-------------------------------------------------|
+| Ice Lake, Jasper Lake (ME 13) | Number of straps unknown                    |
+| Comet Lake V (ME 14.5)    | Number of straps unknown (D: byte `0x102`)      |
+| Elkhart Lake (ME 15.40)   | Number of straps unknown (D: byte `0x186`)      |
+| Alder Point-S A0 (114 straps) | Only one source (I: PCHSTRP52)              |
+| Alder Lake N (ME 16.50)   | No descriptor seen                              |
+| Meteor Lake (ME 18) and later | Different firmware layout (D: byte `0x21e`) |
+
+To support one of them a dump of the flash descriptor is needed: the first
+4 KiB of the flash. Check it for personal data before sharing it.

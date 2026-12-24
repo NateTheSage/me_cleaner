@@ -27,7 +27,7 @@ FULL = (["-O", "out"], ["-S", "-O", "out"], ["-s", "-O", "out"],
         ["-S", "-r", "-t", "-D", "ifd", "-M", "me", "-O", "out"])
 CASES = [(name, args)
          for name in IMAGES
-         if name not in ("me5_full", "me12_full")
+         if name != "me5_full" and not name.startswith(("me12", "me16"))
          for args in (FULL if name.endswith("_full") else ME_ONLY)]
 
 

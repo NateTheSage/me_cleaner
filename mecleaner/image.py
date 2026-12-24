@@ -91,6 +91,8 @@ class Descriptor:
         flmap0, flmap1, flmap2 = \
             unpack("<III", flash.read(0x4 if self.is_ich else 0x14, 0xc))
         self.frba = flmap0 >> 12 & 0xff0
+        # Number of PCH straps, which identifies the PCH family
+        self.strap_count = flmap1 >> 24
         self.fmba = (flmap1 & 0xff) << 4
         # ICH/PCH straps (FISBA in generation 1) and MCH straps
         self.fpsba = flmap1 >> 12 & 0xff0

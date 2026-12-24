@@ -14,6 +14,10 @@ from images import (FPSBA, FMSBA, FRBA, FTPR, FTPR_SIZE, IMAGES, ME_END,
 from runner import CASES, case_id, digests, run
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from mecleaner.platforms import PLATFORMS  # noqa: E402
+
 GOLDEN = json.loads(
     pathlib.Path(__file__).with_name("golden.json").read_text())
 
@@ -208,12 +212,15 @@ def test_fpt_without_rom_bypass_is_refused(tmp_path):
     assert "FPT position" in refused(tmp_path, image)
 
 
-def test_kept_partition_overlapping_a_removed_one_is_refused(tmp_path):
-    # In ME 11 FTUP contains NFTP, WCOD and LOCL
+def test_kept_partition_overlapping_a_removed_one_survives(tmp_path):
+    # In ME 11 FTUP contains NFTP, and DLMP ends after the beginning of MFS
     image = IMAGES["me11"]()
-    images.fpt(image, images.PARTITIONS + [(b"FTUP", NFTP, 0x3800, 0)])
-    assert "NFTP" in refused(tmp_path, image, "-w", "NFTP")
-    clean(tmp_path, image, "-w", "NFTP,FTUP")
+    images.fpt(image, images.PARTITIONS + [(b"FTUP", NFTP, 0x3800, 0),
+                                           (b"DLMP", 0xf800, 0x1000, 0)])
+    out = clean(tmp_path, image, "-w", "NFTP,MFS")
+    assert_same(out[NFTP:NFTP + NFTP_SIZE], image[NFTP:NFTP + NFTP_SIZE])
+    assert_same(out[0x10000:0x12000], image[0x10000:0x12000])
+    assert erased(out[NFTP + NFTP_SIZE:0x10000])
 
 
 @pytest.mark.parametrize("args", [
@@ -267,6 +274,69 @@ def test_unknown_modules_are_kept_and_not_truncated(tmp_path):
     assert_same((tmp_path / "me").read_bytes(), out[ME_START:ME_END])
 
 
+# (version, straps, offset of the HAP bit in the flash)
+HAP = [
+    ((12, 0), 69, 0x172), ((12, 0), 90, 0x182),
+    ((14, 1), 69, 0x172), ((14, 0), 90, 0x182), ((14, 1), 90, 0x182),
+    ((15, 0), 70, 0x17e), ((15, 0), 101, 0x196),
+    ((16, 0), 70, 0x17e), ((16, 1), 70, 0x17e),
+    ((16, 0), 115, 0x1de), ((16, 1), 115, 0x1de),
+]
+
+
+@pytest.mark.parametrize("version, straps, byte", HAP)
+def test_hap_bit(tmp_path, version, straps, byte):
+    image = images.full(images.me_ifwi(version + (0, 1)), straps=straps)
+    out = clean(tmp_path, image, "-s")
+    assert changed(image, out) == [byte]
+    assert out[byte] == 1
+
+    result = run(tmp_path, "-c", "in")
+    assert "HAP bit is NOT SET" in result.stdout
+    assert "hasn't been confirmed" in result.stdout
+    assert "HAP bit is SET" in run(tmp_path, "-c", "out").stdout
+
+
+@pytest.mark.parametrize("version, straps", [
+    ((12, 0), 70), ((13, 0), 69), ((14, 5), 66), ((15, 0), 69),
+    ((15, 40), 70), ((16, 1), 101), ((16, 1), 114), ((16, 50), 70),
+    ((17, 0), 70), ((14, 1), 0),
+])
+def test_unknown_platform_is_refused(tmp_path, version, straps):
+    image = images.full(images.me_ifwi(version + (0, 1)), straps=straps)
+    assert "is not supported" in refused(tmp_path, image, "-s")
+    result = run(tmp_path, "-c", "in")
+    assert result.returncode == 0
+    assert "HAP bit is not known" in result.stdout
+
+
+@pytest.mark.parametrize("name", ["me12_ifwi_full", "me16_ifwi_full"])
+@pytest.mark.parametrize("args", [
+    [], ["-S"], ["-k"], ["-S", "-r"], ["-s", "-d"], ["-w", "MFS"],
+])
+def test_ifwi_stripping_is_refused(tmp_path, name, args):
+    assert "only -s" in refused(tmp_path, IMAGES[name](), *args)
+
+
+@pytest.mark.parametrize("name", ["me12_ifwi_full", "me16_ifwi_full"])
+def test_ifwi_signature_is_checked(tmp_path, name):
+    image = IMAGES[name]()
+    image[ME_START + FTPR + 0x400 + 0x700] ^= 1
+    assert "signature is not valid" in refused(tmp_path, image, "-s")
+
+
+def test_ifwi_without_ftpr_is_refused(tmp_path):
+    me = images.me_ifwi((18, 0, 0, 1), bpdt_type=1)
+    assert "ME 18" in refused(tmp_path, images.full(me, straps=130), "-s")
+
+
+def test_platforms_are_unambiguous():
+    keys = [(v, p.strap_count) for p in PLATFORMS for v in p.versions]
+    assert len(keys) == len(set(keys))
+    assert all(p.hap_strap < p.strap_count and len(p.sources) > 1
+               for p in PLATFORMS)
+
+
 def test_import_has_no_side_effects(tmp_path):
     code = "import mecleaner.cli, mecleaner; print(mecleaner.__version__)"
     result = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT),
@@ -302,5 +372,4 @@ def test_final_checks_catch_wrong_changes(tmp_path, monkeypatch, name, args,
     assert source.count(old) == 1
     path.write_text(source.replace(old, new))
     monkeypatch.setattr(runner, "SCRIPT", str(broken / "me_cleaner.py"))
-    message = "MFS" if "MFS" in args else "Internal error"
-    assert message in refused(tmp_path, IMAGES[name](), *args)
+    assert "Internal error" in refused(tmp_path, IMAGES[name](), *args)

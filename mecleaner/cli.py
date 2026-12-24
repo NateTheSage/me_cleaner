@@ -22,7 +22,7 @@ from .firmware import identify, is_ignition, require_valid_signature
 from .image import (DESCRIPTOR_MAGIC, FPT_MAGIC, Descriptor, Error, Region,
                     start_end_to_flreg)
 from .output import check_output_paths, write_files
-from .platforms import DISABLE_BITS, is_supported
+from .platforms import find_disable_bit, find_platform, is_strippable
 from .strip import strip
 from .verify import verify_changes, verify_fpt
 
@@ -133,8 +133,17 @@ def open_image(image, args):
     return descriptor, Region(image, descriptor.me_start, descriptor.me_end)
 
 
-def require_modifiable(fw, soft_disable_only):
-    if not is_supported(fw):
+def require_modifiable(fw, strap_count, soft_disable_only, remove_access):
+    if fw.gen == 4:
+        if not find_platform(fw, strap_count):
+            raise Error("Firmware version {} with {} straps in the descriptor "
+                        "is not supported, nothing has been modified"
+                        .format(fw.version_string, strap_count))
+        if not soft_disable_only or remove_access:
+            raise Error("With ME 12 and later only -s is supported: the "
+                        "firmware can't be stripped, nothing has been "
+                        "modified")
+    elif not is_strippable(fw):
         raise Error("Firmware version {} is not supported, nothing has been "
                     "modified".format(fw.version_string))
     if fw.gen != 1 and not soft_disable_only and fw.fpt_offset != 0x10:
@@ -169,17 +178,25 @@ def disable_gen1(descriptor, me, args, masks):
 
 
 def show_disable_bit(descriptor, fw):
-    if not is_supported(fw):
+    bit = find_disable_bit(fw, descriptor.strap_count)
+    if not bit:
         print("The position of the HAP bit is not known for this version")
         return
-    bit = DISABLE_BITS[fw.gen]
+    platform = find_platform(fw, descriptor.strap_count)
+    if platform:
+        print("Platform: {}, HAP bit in PCHSTRP{}"
+              .format(platform.name, bit.strap))
+        if not platform.tested:
+            print("WARNING The position of the HAP bit on this platform "
+                  "hasn't been confirmed\n"
+                  "        by a hardware test yet")
     strap = descriptor.region.read_u32(descriptor.fpsba + bit.offset)
     print("The {} bit is {}"
           .format(bit.name, "SET" if strap & bit.mask else "NOT SET"))
 
 
 def set_disable_bit(descriptor, fw, masks):
-    bit = DISABLE_BITS[fw.gen]
+    bit = find_disable_bit(fw, descriptor.strap_count)
     print("Setting the {} bit in PCHSTRP{} to disable Intel ME..."
           .format(bit.name, bit.strap))
     offset = descriptor.fpsba + bit.offset
@@ -265,7 +282,8 @@ def run(args):
     stripping = not args.check and not args.soft_disable_only
 
     if fw and not args.check:
-        require_modifiable(fw, args.soft_disable_only)
+        require_modifiable(fw, descriptor and descriptor.strap_count,
+                           args.soft_disable_only, args.descriptor)
 
     ignition = gen != 1 and stripping and is_ignition(me, fw)
     signed = gen != 1 and not ignition

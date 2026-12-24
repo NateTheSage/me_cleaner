@@ -132,6 +132,55 @@ def me_gen3(version=(11, 0, 0, 1)):
     return img
 
 
+def me_ifwi(version, bpdt_type=2):
+    """ME 12+: IFWI 1.6 (ME 12-14) or 1.7 (ME 15+)."""
+    new = version[0] >= 15
+    img = filler(ME_SIZE, 5)
+    data, boot = 0x18000, 0x1000
+    img[0:0x60] = b"\xff" * 0x10 + bytes(0x50)
+    pack_into("<IIII", img, 0x18 if new else 0x10,
+              data, 0x2000, boot, 0x10000)
+    img[data:data + 0x20] = pack("<4sI", b"$FPT", 1) + bytes(0x18)
+    img[data + 0x20:data + 0x40] = pack("<4s4xII12xI", b"MFS", 0x1000, 0x800,
+                                        0)
+
+    img[boot:boot + 0x18] = pack("<IHBB16x", 0x55aa, 2, 2 if new else 1, 0)
+    img[boot + 0x18:boot + 0x30] = pack("<IIIIII", 1, 0x800, 0x100, bpdt_type,
+                                        FTPR - boot, FTPR_SIZE)
+
+    header = 0x14 if new else 0x10
+    img[FTPR:FTPR + header] = \
+        pack("<4sIBBBB4s", b"$CPD", 1, 2 if new else 1, 1, header, 0,
+             b"FTPR").ljust(header, b"\x11")
+    img[FTPR + header:FTPR + header + 0x18] = pack("<12sIII", b"FTPR.man",
+                                                   0x400, 0x800, 0)
+    manifest(img, FTPR + 0x400, 0x800, version)
+    (sign_pss if new else sign)(img, FTPR + 0x400, 0x800)
+    return img
+
+
+def sign_pss(img, offset, length):
+    """RSA-3072 PSS with SHA-384, again with a public exponent of 1."""
+    def sha384(data):
+        return hashlib.sha384(data).digest()
+
+    pack_into("<I", img, offset + 0x04, 0x384 // 4)
+    pack_into("<II", img, offset + 0x78, 0x60, 1)
+    img[offset + 0x80:offset + 0x200] = \
+        (1 << 3071 | 1).to_bytes(0x180, "little")
+    pack_into("<I", img, offset + 0x200, 1)
+    salt = bytes(range(48))
+    digest = sha384(img[offset:offset + 0x80] +
+                    img[offset + 0x384:offset + length])
+    expected = sha384(bytes(8) + digest + salt)
+    data = (b"\x01" + salt).rjust(0x180 - 49, b"\x00")
+    mask = b"".join(sha384(expected + pack(">I", i)) for i in range(7))
+    masked = bytearray(a ^ b for a, b in zip(data, mask))
+    masked[0] &= 0x7f
+    img[offset + 0x204:offset + 0x384] = \
+        (bytes(masked) + expected + b"\xbc")[::-1]
+
+
 def me_gen1(version=(5, 0, 0, 1)):
     img = filler(ME_SIZE, 3)
     fpt(img, [(b"CODE", FTPR, FTPR_SIZE, 0)])
@@ -140,14 +189,14 @@ def me_gen1(version=(5, 0, 0, 1)):
     return img
 
 
-def full(me, ich=False):
+def full(me, ich=False, straps=0):
     """Wrap an ME region in a full dump: descriptor, ME, BIOS."""
     img = filler(FULL_SIZE, 4)
     img[0:ME_START] = b"\xff" * ME_START
     magic = 0 if ich else 0x10
     img[magic:magic + 4] = b"\x5a\xa5\xf0\x0f"
     pack_into("<III", img, magic + 4, (FRBA >> 4) << 16,
-              (FPSBA >> 4) << 16 | FMBA >> 4, FMSBA >> 4)
+              straps << 24 | (FPSBA >> 4) << 16 | FMBA >> 4, FMSBA >> 4)
 
     def flreg(start, end):
         return start >> 12 | ((end - 1) >> 12) << 16
@@ -155,7 +204,7 @@ def full(me, ich=False):
     pack_into("<III", img, FRBA, flreg(0, ME_START),
               flreg(ME_END, FULL_SIZE), flreg(ME_START, ME_END))
     pack_into("<III", img, FMBA, 0xffff0000, 0xffff0000, 0xffff0000)
-    img[FPSBA:FPSBA + 0x100] = bytes(0x100)
+    img[FPSBA:FPSBA + max(0x100, straps * 4)] = bytes(max(0x100, straps * 4))
     img[FMSBA:FMSBA + 0x10] = bytes(0x10)
     img[ME_START:ME_END] = me
     return img
@@ -170,5 +219,8 @@ IMAGES = {
     "me10_full": lambda: full(me_gen2((10, 0, 0, 1))),
     "me11": me_gen3,
     "me11_full": lambda: full(me_gen3()),
+    # ME 12 firmware with the layout of ME 11: it doesn't exist
     "me12_full": lambda: full(me_gen3((12, 0, 0, 1))),
+    "me12_ifwi_full": lambda: full(me_ifwi((12, 0, 0, 1)), straps=69),
+    "me16_ifwi_full": lambda: full(me_ifwi((16, 1, 0, 1)), straps=115),
 }

@@ -64,9 +64,20 @@ is left untouched and no output is created. This says nothing about whether
 your board will boot with the modified firmware, so always keep a backup of the
 original dump.
 
-ME 12 and later are currently refused: the position of the HAP bit depends on
-the chipset and earlier versions of _me\_cleaner_ set the wrong bit on most of
-them.
+## ME 12 and later
+
+From ME 12 (Coffee Lake) onwards the firmware can't be stripped, but it can be
+asked to disable itself with the HAP bit:
+
+      $ python3 me_cleaner.py -s -O modified_image.bin original_dump.bin
+
+The position of the bit depends on the chipset. ME 12, 14, 15 and 16 are
+supported on the platforms listed in [docs/platforms.md](docs/platforms.md),
+everything else is refused. **None of these positions has been confirmed by a
+hardware test of this version yet.**
+
+On the laptops that only support Modern Standby (S0ix) expect a higher power
+usage during the suspension: System76 has measured around 3 W instead of 1 W.
 
 ## Results
 
@@ -107,7 +118,7 @@ https://github.com/corna/me_cleaner/wiki/How-to-apply-me_cleaner).
 |----------------|------------------------------------------------------------|
 | `image.py`     | Flash image, regions and flash descriptor                  |
 | `firmware.py`  | Parsing, identification and signature of the firmware      |
-| `platforms.py` | Supported versions and position of the disable bits        |
+| `platforms.py` | Supported platforms and position of the disable bits       |
 | `strip.py`     | Removal and relocation of the partitions and modules       |
 | `verify.py`    | Checks on the result, independent from the code above      |
 | `output.py`    | Writing of the files                                       |
