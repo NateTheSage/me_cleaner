@@ -51,7 +51,8 @@ Intel ME firmware with the command:
 
 Python 3.10 or later is required, without any additional package. `me_cleaner.py`
 needs the `mecleaner` directory next to it, unless it has been installed with
-`pip install .`.
+`pip install .`. `python3 tools/build_single.py` creates `me_cleaner.pyz`, a
+single file that works alone.
 
 However, obtaining the original firmware and flashing back the modified one is
 usually not trivial, as the Intel ME firmware region is often non-writable from
@@ -132,4 +133,5 @@ https://github.com/corna/me_cleaner/wiki/How-to-apply-me_cleaner).
 | `status.py`    | Status of the ME on the running system                     |
 | `cli.py`       | Command line and sequence of the operations                |
 
-See [tests/README.md](tests/README.md) for the tests.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to add a chipset, report a result or
+make a release, and [CHANGELOG.md](CHANGELOG.md) for the changes since v1.2.

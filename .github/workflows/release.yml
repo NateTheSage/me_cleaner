@@ -1,0 +1,38 @@
+name: Release
+
+# Prepares a draft: a maintainer has to check it and publish it. See
+# CONTRIBUTING.md
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check the version and get its changes
+        run: python tools/release_notes.py "$TAG" > notes.md
+      - run: python -m pip install pytest
+      - run: python -m pytest tests
+      - name: Build
+        run: |
+          python tools/build_single.py me_cleaner.pyz
+          sha256sum me_cleaner.pyz > me_cleaner.pyz.sha256
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$TAG" --draft --verify-tag --title "$TAG"
+          --notes-file notes.md me_cleaner.pyz me_cleaner.pyz.sha256

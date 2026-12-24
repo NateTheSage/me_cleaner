@@ -48,6 +48,27 @@ D, P and T might have common origins, so their agreement is not a proof either.
 
 `tests/check_system76.py` repeats the checks on these firmwares.
 
+## Reports from other tools
+
+These are results of people who have set the bit with something else. They
+support the table, but they don't replace a test of this version.
+
+| Report | What it says |
+|--------|--------------|
+| [#444](https://github.com/corna/me_cleaner/issues/444) | ThinkPad X13 Gen 1 (Comet Lake LP): PCHSTRP28, and the ME isn't visible anymore. The same for X1 Carbon 6th-9th gen (ME 12), without its own data. From the author of **T**, so not independent |
+| [#340](https://github.com/corna/me_cleaner/issues/340) | Comet Lake, ME 14: the bit found by comparing two images is in PCHSTRP28 |
+| [#384](https://github.com/corna/me_cleaner/pull/384#issuecomment-1201508125) | NovaCustom NV4x (Tiger Lake U, ME 15.0): the ME isn't visible anymore, S0ix is broken. Made with **P**, which uses PCHSTRP31 |
+| [#403](https://github.com/corna/me_cleaner/issues/403) | Alder Lake, ME 16: `0x17e`. Audio device not working, slow boot |
+
+And the failures, whose cause isn't known. They aren't proof that the position
+is wrong, but **expect trouble on similar machines**:
+
+| Report | What it says |
+|--------|--------------|
+| [#436](https://github.com/corna/me_cleaner/issues/436) | ThinkPad T14 Gen 3 (ME 16.1, vPro): no effect at `0x17e`, then the bit was found clear again |
+| [#397](https://github.com/corna/me_cleaner/issues/397) | MSI PRO Z790-P (13900K): no boot after flashing with the BIOS tool, recovered with the original image |
+| [#384](https://github.com/corna/me_cleaner/pull/384#issuecomment-1203320604) | Gigabyte boards with a "capsule BIOS" (B560-HD3): boot loop |
+
 ## Refused platforms
 
 | Platform                  | Reason                                          |

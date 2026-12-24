@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 from mecleaner import status  # noqa: E402
 from mecleaner.platforms import PLATFORMS  # noqa: E402
+from tools import build_single  # noqa: E402
+from tools.release_notes import release_notes  # noqa: E402
 
 GOLDEN = json.loads(
     pathlib.Path(__file__).with_name("golden.json").read_text())
@@ -279,7 +281,8 @@ def test_unknown_modules_are_kept_and_not_truncated(tmp_path):
 # (version, straps, offset of the HAP bit in the flash)
 HAP = [
     ((12, 0), 69, 0x172), ((12, 0), 90, 0x182),
-    ((14, 1), 69, 0x172), ((14, 0), 90, 0x182), ((14, 1), 90, 0x182),
+    ((14, 0), 69, 0x172), ((14, 1), 69, 0x172),
+    ((14, 0), 90, 0x182), ((14, 1), 90, 0x182),
     ((15, 0), 70, 0x17e), ((15, 0), 101, 0x196),
     ((16, 0), 70, 0x17e), ((16, 1), 70, 0x17e),
     ((16, 0), 115, 0x1de), ((16, 1), 115, 0x1de),
@@ -295,7 +298,9 @@ def test_hap_bit(tmp_path, version, straps, byte):
 
     result = run(tmp_path, "-c", "in")
     assert "HAP bit is NOT SET" in result.stdout
-    assert "hasn't been confirmed" in result.stdout
+    tested = any(p.tested for p in PLATFORMS
+                 if version in p.versions and p.strap_count == straps)
+    assert ("hasn't been confirmed" in result.stdout) != tested
     assert "HAP bit is SET" in run(tmp_path, "-c", "out").stdout
 
 
@@ -337,6 +342,36 @@ def test_platforms_are_unambiguous():
     assert len(keys) == len(set(keys))
     assert all(p.hap_strap < p.strap_count and len(p.sources) > 1
                for p in PLATFORMS)
+
+
+def test_every_platform_has_a_test():
+    assert {(v, p.strap_count) for p in PLATFORMS for v in p.versions} == \
+        {(version, straps) for version, straps, _ in HAP}
+
+
+def test_single_file(tmp_path):
+    for name in ("a.pyz", "b.pyz"):
+        build_single.build(tmp_path / name)
+    assert (tmp_path / "a.pyz").read_bytes() == \
+        (tmp_path / "b.pyz").read_bytes()
+    image = IMAGES["me16_ifwi_full"]()
+    (tmp_path / "in").write_bytes(image)
+    # -I: it must not find the package of the repository
+    result = subprocess.run([sys.executable, "-I", "a.pyz", "-s", "-O", "out",
+                             "in"], cwd=tmp_path, capture_output=True,
+                            text=True)
+    assert result.returncode == 0, result.stderr
+    assert changed(image, (tmp_path / "out").read_bytes()) == [0x1de]
+
+
+def test_release_notes():
+    log = "# C\n\n## 1.4 (unreleased)\n\nx\n\n## 1.3 (2027-01-02)\n\ny\n" \
+        "\n## 1.2\n\nz\n"
+    assert release_notes("v1.3", "1.3", log) == "y"
+    for tag, version in (("v1.4", "1.4"), ("v1.3", "1.3.dev0"),
+                         ("v1.2", "1.2")):
+        with pytest.raises(ValueError):
+            release_notes(tag, version, log)
 
 
 def table_rows(name, title):

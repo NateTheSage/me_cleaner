@@ -13,7 +13,9 @@ external programmer while it's off.
    change.
  * **Boot Guard and vendor protections**: some machines verify the descriptor or
    restore it from a second chip (reported for the ThinkPads with vPro since
-   the 12th generation). The change can be reverted, or the machine can refuse
+   the 12th generation). There are reports of boot loops on recent Gigabyte
+   boards and of a failed boot on an MSI Z790, see
+   [platforms.md](platforms.md#reports-from-other-tools). The change can be reverted, or the machine can refuse
    to boot until the original is flashed back.
  * **Voltage**: check the datasheet of the flash chip. Many recent ones are at
    1.8 V and a 3.3 V programmer damages them.

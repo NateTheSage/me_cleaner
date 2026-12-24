@@ -1,4 +1,4 @@
-.TH me_cleaner 1 "OCTOBER 2018"
+.TH me_cleaner 1 "DECEMBER 2026"
 .SH me_cleaner
 .PP
 me_cleaner \-  Tool for partial deblobbing of Intel ME/TXE firmware images
@@ -27,9 +27,10 @@ The resulting modified firmware needs to be flashed (in most of the cases) with
 an external programmer, often a dedicated SPI programmer or a Linux board with
 a SPI master interface.
 .PP
-\fB\fCme_cleaner\fR works at least up to Coffee Lake (for Intel ME) and on
-Braswell/Cherry Trail (for Intel TXE), but may work as well on newer or
-different architectures.
+The firmware can be reduced up to ME 11 (Kaby Lake) and on Braswell/Cherry Trail
+(for Intel TXE). On ME 12, 14, 15 and 16 only \fB\fC\-s\fR is available, on the platforms
+listed in \fB\fCdocs/platforms.md\fR, and it hasn't been confirmed by a hardware test
+yet. Everything else is refused.
 .PP
 While \fB\fCme_cleaner\fR have been tested on a great number of platforms, fiddling
 with the Intel ME/TXE firmware is \fIvery dangerous\fP and can easily lead to a
@@ -95,7 +96,8 @@ Extract the ME firmware from a full dump; when used with \fB\fC\-\-truncate\fR s
 truncated ME/TXE image.
 .TP
 \fB\fC\-c\fR, \fB\fC\-\-check\fR
-Verify the integrity of the fundamental parts of the firmware and exit.
+Verify the integrity of the fundamental parts of the firmware, print a report
+without personal data and exit.
 .SH SUPPORTED PLATFORMS
 .PP
 Currently \fB\fCme_cleaner\fR has been tested on the following platforms:
@@ -142,7 +144,11 @@ Check whether the provided image has a valid structure and signature:
 Remove most of the Intel ME firmware modules but don't set the HAP/AltMeDisable
 bit:
 .IP
-\fB\fCme_cleaner.py \-S \-O modified_me_firmware.bin dumped_firmware.bin\fR
+\fB\fCme_cleaner.py \-O modified_me_firmware.bin dumped_firmware.bin\fR
+.PP
+Only set the HAP/AltMeDisable bit (the only choice from ME 12 onwards):
+.IP
+\fB\fCme_cleaner.py \-s \-O modified_firmware.bin full_dumped_firmware.bin\fR
 .PP
 Remove most of the Intel ME firmware modules and set the HAP/AltMeDisable bit,
 disable the Read/Write access of Intel ME to the other flash region, then
@@ -152,7 +158,7 @@ descriptor and ME image:
 \fB\fCme_cleaner.py \-S \-r \-t \-d \-D ifd_shrinked.bin \-M me_shrinked.bin \-O modified_firmware.bin full_dumped_firmware.bin\fR
 .SH BUGS
 .PP
-Bugs should be reported on the project's GitHub page \[la]https://github.com/corna/me_cleaner\[ra]\&.
+Bugs should be reported on the project's GitHub page \[la]https://github.com/NateTheSage/me_cleaner/issues\[ra]\&.
 .SH AUTHOR
 .PP
 Nicola Corna \[la]nicola@corna.info\[ra]

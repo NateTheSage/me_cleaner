@@ -1,7 +1,7 @@
 [//]: # (Use md2man to generate the man page from this Markdown)
 [//]: # (https://github.com/sunaku/md2man)
 
-me_cleaner 1 "OCTOBER 2018"
+me_cleaner 1 "DECEMBER 2026"
 =======================================
 
 me\_cleaner
@@ -34,9 +34,10 @@ The resulting modified firmware needs to be flashed (in most of the cases) with
 an external programmer, often a dedicated SPI programmer or a Linux board with
 a SPI master interface.
 
-`me_cleaner` works at least up to Coffee Lake (for Intel ME) and on
-Braswell/Cherry Trail (for Intel TXE), but may work as well on newer or
-different architectures.
+The firmware can be reduced up to ME 11 (Kaby Lake) and on Braswell/Cherry Trail
+(for Intel TXE). On ME 12, 14, 15 and 16 only `-s` is available, on the platforms
+listed in `docs/platforms.md`, and it hasn't been confirmed by a hardware test
+yet. Everything else is refused.
 
 While `me_cleaner` have been tested on a great number of platforms, fiddling
 with the Intel ME/TXE firmware is *very dangerous* and can easily lead to a
@@ -106,7 +107,8 @@ OPTIONAL ARGUMENTS
   truncated ME/TXE image.
 
 `-c`, `--check`
-  Verify the integrity of the fundamental parts of the firmware and exit.
+  Verify the integrity of the fundamental parts of the firmware, print a report
+  without personal data and exit.
 
 SUPPORTED PLATFORMS
 -------------------
@@ -142,7 +144,11 @@ Check whether the provided image has a valid structure and signature:
 Remove most of the Intel ME firmware modules but don't set the HAP/AltMeDisable
 bit:
 
-  `me_cleaner.py -S -O modified_me_firmware.bin dumped_firmware.bin`
+  `me_cleaner.py -O modified_me_firmware.bin dumped_firmware.bin`
+
+Only set the HAP/AltMeDisable bit (the only choice from ME 12 onwards):
+
+  `me_cleaner.py -s -O modified_firmware.bin full_dumped_firmware.bin`
 
 Remove most of the Intel ME firmware modules and set the HAP/AltMeDisable bit,
 disable the Read/Write access of Intel ME to the other flash region, then
@@ -155,7 +161,7 @@ BUGS
 ----
 
 Bugs should be reported on the [project's GitHub page](
-https://github.com/corna/me_cleaner).
+https://github.com/NateTheSage/me_cleaner/issues).
 
 AUTHOR
 ------

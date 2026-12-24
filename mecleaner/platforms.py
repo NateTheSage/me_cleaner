@@ -64,9 +64,9 @@ class Platform:
     tested: bool = False
 
 
-# To add a platform: at least two independent sources, a line in
-# docs/platforms.md and nothing else. Leave out what isn't certain, a wrong
-# strap can prevent the boot.
+# To add a platform see CONTRIBUTING.md: at least two independent sources, a
+# line in docs/platforms.md and one in the tests. Leave out what isn't certain,
+# a wrong strap can prevent the boot.
 PLATFORMS = (
     Platform("Cannon Point-LP", ((12, 0),), 69, 28,
              ("me_cleaner#384", "me_cleaner_thinkpad", "descriptors")),
